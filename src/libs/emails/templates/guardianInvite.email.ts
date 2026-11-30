@@ -24,18 +24,6 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
             p {
                 color: #666;
             }
-            button {
-                background-color: #007bff;
-                color: #fff;
-                padding: 10px 20px;
-                border: none;
-                border-radius: 5px;
-                text-decoration: none;
-                cursor: pointer;
-            }
-            button:hover {
-                background-color: #0056b3;
-            }
         </style>
     </head>
     <body>
@@ -54,9 +42,7 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
                 browser:<br />
                 <a href='${vars.claimUrl}'>${vars.claimUrl}</a>
             </p>
-            <a href='${
-              vars.claimUrl
-            }' style="display:inline-block; background-color:#007bff; color:#fff; padding:10px 20px; border-radius:5px; text-decoration:none;">Activate my account</a>
+            <a href='${vars.claimUrl}' style="display:inline-block; background-color:#0056b3; color:#ffffff; padding:12px 24px; border-radius:5px; text-decoration:none; font-weight:bold;"><span style="color:#ffffff;">Activate my account</span></a>
         </div>
     </body>
 </html>

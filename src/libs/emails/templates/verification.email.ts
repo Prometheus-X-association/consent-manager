@@ -24,18 +24,6 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
             p {
                 color: #666;
             }
-            button {
-                background-color: #007bff;
-                color: #fff;
-                padding: 10px 20px;
-                border: none;
-                border-radius: 5px;
-                text-decoration: none;
-                cursor: pointer;
-            }
-            button:hover {
-                background-color: #0056b3; /* Change color on hover */
-            }
         </style>
     </head>
     <body>
@@ -43,9 +31,7 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
             <h1>Verify your email</h1>
             <p>Please verify your email to validate your user account by clicking <a href="${vars.url}">here</a></p>
 
-            <button>
-                <a href="${vars.url}" style="text-decoration: none; color: inherit;">Confirm Email</a>
-            </button>
+            <a href="${vars.url}" style="display:inline-block; background-color:#0056b3; color:#ffffff; padding:12px 24px; border-radius:5px; text-decoration:none; font-weight:bold;"><span style="color:#ffffff;">Confirm Email</span></a>
         </div>
     </body>
 </html>
