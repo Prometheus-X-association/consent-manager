@@ -112,7 +112,7 @@ describe("Guardianship Routes Tests", function () {
         clientSecret: testProvider1.clientSecret,
       });
     participantJwt = `Bearer ${
-      partLogin.body.token ?? partLogin.body.accessToken
+      partLogin.body.jwt ?? partLogin.body.token ?? partLogin.body.accessToken
     }`;
 
     // Inject child directly into DB (creating child via connector flow, not API)
@@ -394,7 +394,9 @@ describe("Guardianship Routes Tests", function () {
         .set("Authorization", parentAJwt)
         .expect(409);
 
-      expect(res.body).to.have.property("message").that.includes("managed");
+      expect(res.body)
+        .to.have.property("message")
+        .that.includes("completes their account");
     });
   });
 
