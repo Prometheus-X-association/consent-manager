@@ -4,6 +4,7 @@ import { Application } from "express";
 import { startServer } from "../server";
 import { IncomingMessage, ServerResponse } from "http";
 import * as http from "http";
+import mongoose from "mongoose";
 import {
   testParticipant2,
   testExistingPrticipant,
@@ -20,6 +21,10 @@ describe("Participant Routes Tests", () => {
   };
 
   before(async () => {
+    // Do not rely on a connection left open by a previous spec
+    if (mongoose.connection.readyState !== 1) {
+      await mongoose.connect(process.env.MONGO_URI_TEST);
+    }
     serverInstance = await startServer(9090);
   });
 
