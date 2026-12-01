@@ -4,7 +4,7 @@ import { loadRoutes } from "./routes";
 import { loadMongoose } from "./config/database";
 import path from "path";
 import fs from "fs";
-import type { Connection } from "mongoose";
+import mongoose, { type Connection } from "mongoose";
 
 // Simulation
 import contractsSimulatedRouter from "./simulated/contract/router";
@@ -34,6 +34,8 @@ export const startServer = async (
   let mongoConnection: Connection | undefined;
   if (!testPort) {
     mongoConnection = await loadMongoose();
+  } else if (mongoose.connection.readyState === 1) {
+    mongoConnection = mongoose.connection;
   }
 
   const app = express();
