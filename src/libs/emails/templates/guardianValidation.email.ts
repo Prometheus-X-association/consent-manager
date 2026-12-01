@@ -20,16 +20,6 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
             }
             h4 { color: #333; }
             p { color: #666; }
-            .btn {
-                display: inline-block;
-                background-color: #007bff;
-                color: #fff;
-                padding: 10px 20px;
-                border-radius: 5px;
-                text-decoration: none;
-                margin-top: 12px;
-            }
-            .btn:hover { background-color: #0056b3; }
         </style>
     </head>
     <body>
@@ -49,7 +39,7 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
             <p>
                 Click the button below to review and confirm:
             </p>
-            <a href='${vars.validateUrl}' class="btn">Confirm guardianship</a>
+            <a href='${vars.validateUrl}' style="display:inline-block; background-color:#0056b3; color:#ffffff; padding:12px 24px; border-radius:5px; text-decoration:none; font-weight:bold; margin-top:12px;"><span style="color:#ffffff;">Confirm guardianship</span></a>
             <p style="margin-top:16px; font-size:12px; color:#999;">
                 Or copy this URL into your browser:<br />
                 <a href='${vars.validateUrl}'>${vars.validateUrl}</a>

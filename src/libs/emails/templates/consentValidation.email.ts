@@ -24,18 +24,6 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
             p {
                 color: #666;
             }
-            button {
-                background-color: #007bff;
-                color: #fff;
-                padding: 10px 20px;
-                border: none;
-                border-radius: 5px;
-                text-decoration: none;
-                cursor: pointer;
-            }
-            button:hover {
-                background-color: #0056b3; /* Change color on hover */
-            }
         </style>
     </head>
     <body>
@@ -48,9 +36,7 @@ const template = (vars: { [key: string]: string }) => `<!DOCTYPE html>
             <a href='${vars.url}'>${vars.url}</a>
             </p>
 
-            <button>
-                <a href='${vars.url}' style="text-decoration: none; color: inherit;">Confirm Consent</a>
-            </button>
+            <a href='${vars.url}' style="display:inline-block; background-color:#0056b3; color:#ffffff; padding:12px 24px; border-radius:5px; text-decoration:none; font-weight:bold;"><span style="color:#ffffff;">Confirm Consent</span></a>
         </div>
     </body>
 </html>
