@@ -15,7 +15,7 @@ import { consentEvent } from "../utils/consentEvent";
 import { consentToConsentReceipt } from "../utils/consentReceipt";
 import { checkUserIdentifier } from "../utils/UserIdentifierMatchingProcessor";
 import {
-  giveConsentUser,
+  processGiveConsentUser,
   GiveConsentOnBehalf,
   triggerDataExchangeByConsentId,
 } from "./consentsController";
@@ -406,7 +406,7 @@ export const giveChildConsent = async (
     const action =
       req.body.event === "refused" ? "consent refused" : "consent given";
     const onBehalf = await buildOnBehalf(req, action);
-    return giveConsentUser(req, res, next, onBehalf);
+    return processGiveConsentUser(req, res, next, onBehalf);
   } catch (err) {
     next(err);
   }

@@ -713,8 +713,8 @@ export const giveConsent = async (
 
 /**
  * Optional context allowing a guardian to give a consent on behalf of a
- * managed user. Additive: when omitted, giveConsentUser behaves exactly as the
- * regular self-service flow.
+ * managed user. Additive: when omitted, processGiveConsentUser behaves exactly
+ * as the regular self-service flow.
  */
 export type GiveConsentOnBehalf = {
   /**
@@ -741,8 +741,12 @@ export type GiveConsentOnBehalf = {
  * Gives consent on a contractualised data exchange
  * This method is initiated by a call from the User
  * he must be authenticated to perform it
+ *
+ * Not an Express handler: it takes a 4th `onBehalf` argument, and Express
+ * treats any 4-argument function as an error handler. Routes must use
+ * `giveConsentUser`; guardianship calls this function directly.
  */
-export const giveConsentUser = async (
+export const processGiveConsentUser = async (
   req: Request,
   res: Response,
   next: NextFunction,
@@ -1108,6 +1112,16 @@ export const giveConsentUser = async (
     next(err);
   }
 };
+
+/**
+ * Express handler for POST /consents/user (self-service consent).
+ * Must keep exactly 3 parameters: see processGiveConsentUser.
+ */
+export const giveConsentUser = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => processGiveConsentUser(req, res, next);
 
 /**
  * Gives consent on email validation from the user
