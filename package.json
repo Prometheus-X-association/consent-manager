@@ -14,7 +14,7 @@
     "lint:fix": "eslint src/**/*.{ts,js} --fix",
     "format": "npm run prettier && npm run lint:fix",
     "postinstall": "git config core.hooksPath ./.git-hooks",
-    "vendor:contract-agent": "rm -rf .tmp-contract-agent && git clone --depth 1 --branch v1.0.0 https://github.com/Prometheus-X-association/contract-consent-agent .tmp-contract-agent && cd .tmp-contract-agent/contract-agent && npm pack --pack-destination ../../vendor && cd ../.. && mv -f vendor/contract-agent-*.tgz vendor/contract-agent.tgz && rm -rf .tmp-contract-agent",
+    "vendor:contract-agent": "rm -rf .tmp-contract-agent && mkdir -p vendor && git clone --depth 1 --branch v1.0.0 https://github.com/Prometheus-X-association/contract-consent-agent .tmp-contract-agent && cd .tmp-contract-agent/contract-agent && npm pack --pack-destination ../../vendor && cd ../.. && mv -f vendor/contract-agent-*.tgz vendor/contract-agent.tgz && rm -rf .tmp-contract-agent",
     "generatePrivateKey": "openssl genrsa -out src/config/keys/consentSignature.pem 2048",
     "generateAES": "openssl rand -out src/config/keys/AESKey.pem -hex 16",
     "generatePublicKey": "openssl rsa -in src/config/keys/consentSignature.pem -outform PEM -pubout -out src/config/keys/consentSignaturePublic.pem",

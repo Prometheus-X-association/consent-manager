@@ -16,8 +16,10 @@
 # ---------------------------------------------------------------------------
 FROM node:22-bookworm-slim AS contract-agent-builder
 
-ARG CONTRACT_AGENT_REPO=https://github.com/VisionsOfficial/contract-consent-agent
-ARG CONTRACT_AGENT_REF=v1.0.0-beta.3
+# Keep in sync with the `vendor:contract-agent` script in package.json, which
+# pins the same repo/tag for local (non-Docker) installs.
+ARG CONTRACT_AGENT_REPO=https://github.com/Prometheus-X-association/contract-consent-agent
+ARG CONTRACT_AGENT_REF=v1.0.0
 ARG CONTRACT_AGENT_SUBDIR=contract-agent
 
 RUN apt-get update \

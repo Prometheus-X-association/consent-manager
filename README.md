@@ -8,6 +8,8 @@ Before you begin, ensure you have met the following requirements:
 
 - [pnpm](https://pnpm.io/) package manager installed
 - [mongodb with replicaset](https://www.mongodb.com/docs/manual/tutorial/deploy-replica-set/)
+- `git` and network access to github.com — required to pack the `contract-agent`
+  dependency, see [The `contract-agent` dependency](#the-contract-agent-dependency)
 
 ## Installation
 
@@ -16,10 +18,55 @@ Before you begin, ensure you have met the following requirements:
 ```sh
 git clone https://github.com/Prometheus-X-association/consent-manager.git
 cd consent-manager
+
+# `contract-agent` is not published to a registry; it is consumed as a local
+# tarball at vendor/contract-agent.tgz. vendor/ is git-ignored and generated,
+# so this step MUST run before `npm install`.
+npm run vendor:contract-agent
+
 npm install --unsafe-perm
 cp .env.sample .env
 # Configure your environment variables in .env
 ```
+
+#### The `contract-agent` dependency
+
+`contract-agent` is declared in `package.json` as:
+
+```json
+"contract-agent": "file:./vendor/contract-agent.tgz"
+```
+
+`npm run vendor:contract-agent` produces that tarball: it shallow-clones
+[`Prometheus-X-association/contract-consent-agent`](https://github.com/Prometheus-X-association/contract-consent-agent)
+at the pinned tag, runs `npm pack` inside its `contract-agent/` subdirectory and writes the result
+to `vendor/contract-agent.tgz`. No build step is involved — that subdirectory commits its own
+`dist/` and declares `"files": ["dist"]`, so `npm pack` alone yields a complete, installable
+package.
+
+The dependency was previously resolved through `gitpkg.now.sh`, a third-party proxy that rewrote a
+repository subdirectory into an installable tarball on the fly. That service has been shut down and
+now answers every request with `402 Payment Required` / `DEPLOYMENT_DISABLED`, which made
+`npm install` fail for all users, in Docker and in CI alike. Packing the tarball locally removes the
+third-party service from the install path and makes the dependency reproducible and usable in
+restricted build environments.
+
+Re-run `npm run vendor:contract-agent` whenever you remove `vendor/` or change the pinned version.
+The Docker build performs the equivalent step in its own first stage, so no manual action is needed
+there.
+
+##### Upgrading `contract-agent`
+
+The source of truth is **`Prometheus-X-association/contract-consent-agent`**. The pinned version
+appears in two places, and both must be updated together:
+
+| Location | What to change |
+| --- | --- |
+| `package.json` | the `--branch <tag>` argument of the `vendor:contract-agent` script |
+| `docker/app/Dockerfile` | the `CONTRACT_AGENT_REF` (and, if it ever moves, `CONTRACT_AGENT_REPO`) build arg |
+
+After changing the tag, run `npm run vendor:contract-agent && npm install --unsafe-perm` so that
+`package-lock.json` picks up the new tarball.
 
 ### Docker
 
