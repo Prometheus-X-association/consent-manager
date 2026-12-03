@@ -1,3 +1,4 @@
+import { delegationConsentScope } from "../middleware/consentAccess";
 import { NextFunction, Request, Response } from "express";
 import Consent from "../models/Consent/Consent.model";
 import { isValidObjectId } from "mongoose";
@@ -26,7 +27,12 @@ export const userTriggeredDataExchange = async (
       ? { _id: consentId }
       : { identifier: consentId };
 
-    const consent = await Consent.findOne({ ...query, user: userId });
+    const scope = delegationConsentScope(req);
+    const consent = await Consent.findOne({
+      ...query,
+      user: userId,
+      ...(scope ?? {}),
+    });
     if (!consent) throw new NotFoundError("Consent not found");
 
     if (!consent.isValid()) {

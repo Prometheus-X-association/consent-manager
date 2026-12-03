@@ -135,6 +135,7 @@ describe("Consent registration fix (single-side registered user)", function () {
     setupnockMocks(providerBase64);
     const noticeResponse = await supertest(app)
       .get(`/v1/consents/${lonerPrimary}/${providerBase64}/${consumerBase64}`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", lonerPrimary)
       .expect(200);
     privacyNoticeId = noticeResponse.body[0]?._id;
@@ -161,6 +162,7 @@ describe("Consent registration fix (single-side registered user)", function () {
 
     const response = await supertest(app)
       .post(`/v1/consents`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", lonerPrimary)
       .send({
         privacyNoticeId,
@@ -199,6 +201,7 @@ describe("Consent registration fix (single-side registered user)", function () {
 
     const response = await supertest(app)
       .post(`/v1/consents`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", lonerCleanup)
       .send({
         privacyNoticeId,
@@ -228,6 +231,7 @@ describe("Consent registration fix (single-side registered user)", function () {
       .get(
         `/v1/consents/${lonerAuth}/${providerBase64}/${consumerBase64}/${contractBase64}`
       )
+      .set("Authorization", providerJWT)
       .set("x-user-key", lonerAuth);
 
     expect(

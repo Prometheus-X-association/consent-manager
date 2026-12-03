@@ -29,4 +29,21 @@ const skip = (req: Request) => {
   return false;
 };
 
+const SENSITIVE_QUERY_PARAMS = /([?&](?:ticket|participant)=)[^&#\s]*/gi;
+
+/**
+ * Masks the ticket and participant query params so that no credential reaches the access logs
+ */
+export const redactSensitiveQuery = (value?: string) =>
+  value ? value.replace(SENSITIVE_QUERY_PARAMS, "$1[REDACTED]") : value;
+
+morgan.token("url", (req: Request) =>
+  redactSensitiveQuery(req.originalUrl || req.url)
+);
+morgan.token("referrer", (req: Request) =>
+  redactSensitiveQuery(
+    (req.headers["referer"] || req.headers["referrer"]) as string | undefined
+  )
+);
+
 export const morganLogs: Handler = morgan("combined", { stream, skip });
