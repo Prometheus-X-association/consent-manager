@@ -163,6 +163,7 @@ describe("Consent Routes Tests", function () {
     setupnockMocks(providerBase64);
     const response = await supertest(serverInstance.app)
       .get(`/v1/consents/${userId}/${providerBase64}/${consumerBase64}`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", providerUserIdentifier)
       .expect(200);
     privacyNoticeId = response.body[0]?._id;
@@ -189,6 +190,7 @@ describe("Consent Routes Tests", function () {
     setupnockMocks(providerBase64);
     const response = await supertest(serverInstance.app)
       .get(`/v1/consents/privacy-notices/${privacyNoticeId}`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", providerUserIdentifier)
       .expect(200);
     expect(response.body).to.not.be.empty;
@@ -583,6 +585,7 @@ describe("Consent Routes Tests", function () {
       setupnockMocks(providerBase64);
       const response = await supertest(serverInstance.app)
         .get(`/v1/consents/privacy-notices/${nonExistentId}`)
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .expect(404);
       expect(response.body.error).to.equal("Privacy notice not found");
@@ -695,6 +698,7 @@ describe("Consent Routes Tests", function () {
       setupnockMocks(providerBase64);
       const response = await supertest(serverInstance.app)
         .post(`/v1/consents/6601a6265cbdad603e4e9a8c/data-exchange`)
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .send({ privacyNoticeId: privacyNoticeId })
         .expect(404);
