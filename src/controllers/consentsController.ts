@@ -75,9 +75,11 @@ export const getUserConsents = async (
     const {
       limit = "10",
       page = "1",
-      receipt = false,
-      all = false,
+      receipt: receiptQuery,
+      all: allQuery,
     } = req.query;
+    const receipt = receiptQuery === "true";
+    const all = allQuery === "true";
 
     const skip = (parseInt(page.toString()) - 1) * parseInt(limit.toString());
 
@@ -138,7 +140,13 @@ export const getPrivacyNotices = async (
   next: NextFunction
 ) => {
   try {
-    let { providerId, consumerId } = req.params;
+    let { userId, providerId, consumerId } = req.params;
+
+    // Validate userId param
+    const userIdentifierCheck = await UserIdentifier.findById(userId);
+    if (!userIdentifierCheck)
+      return res.status(404).json({ error: "User identifier not found" });
+
     const privacyNotices = await getPrivacyNoticesFromContractsBetweenParties(
       providerId,
       consumerId
@@ -161,7 +169,10 @@ export const getPrivacyNotices = async (
       .map((element: { contract: any }) => element.contract)
       .sort();
 
-    if (!privacyNotices && !existingPrivacyNotices)
+    if (
+      (!privacyNotices || privacyNotices.length === 0) &&
+      (!existingPrivacyNotices || existingPrivacyNotices.length === 0)
+    )
       return res.status(404).json({ error: "No contracts found" });
 
     const filteredPrivacyNoticesComingFromContracts: IPrivacyNotice[] = [];
@@ -175,12 +186,7 @@ export const getPrivacyNotices = async (
         ...privacyNotices.filter((element) =>
           filteredIds.includes(element.contract)
         )
-      ); // These are new and should be saved after the filtering
-
-      // Find the privacy notices from the existing ones that are similar to the ones
-      // coming from the contracts
-      // If a similar one is found it should be used alongside the other existing
-      // privacy notices in the final returned result.
+      );
 
       for (const pn of filteredPrivacyNoticesComingFromContracts) {
         if (pn.data.length > 0 && pn.purposes.length > 0) {
@@ -190,7 +196,6 @@ export const getPrivacyNotices = async (
       }
     }
 
-    // verify for existing privacy notice if the data have changed, if yes the existing pn is archived and a nex one is created
     for (const pn of privacyNotices) {
       const existingPrivacyNotice = existingPrivacyNotices.find(
         (epn: any) => epn.contract === pn.contract
@@ -211,7 +216,10 @@ export const getPrivacyNotices = async (
       dataProvider: providerId,
       recipients: { $in: consumerId },
       archivedAt: null,
-    }).lean(); // This is what will be sent back
+    }).lean();
+
+    if (!finalPrivacyNotices || finalPrivacyNotices.length === 0)
+      return res.status(404).json({ error: "No contracts found" });
 
     return res.json(finalPrivacyNotices);
   } catch (err) {
@@ -398,10 +406,9 @@ export const giveConsent = async (
     const providerUserIdentifier = await UserIdentifier.findById(
       req.userIdentifier?.id
     ).lean();
-    const { privacyNoticeId, email, event } = req.body;
-
+    const { privacyNoticeId, email, event = "given" } = req.body;
     let { data } = req.body;
-    if (data.length === 0) {
+    if (data && data.length === 0) {
       throw new BadRequestError("Data are empty", [
         { field: "data", message: "can't be empty" },
       ]);
@@ -647,9 +654,9 @@ export const giveConsent = async (
           recipients: privacyNotice.recipients,
           purposes: [...privacyNotice.purposes],
           data: data?.length > 0 ? data : [...privacyNotice.data],
-          status: "granted",
+          status: "refused",
           parent: parentConsentId,
-          consented: true,
+          consented: false,
           contract: privacyNotice.contract,
           event: [consentEvent.refused],
           recipientThirdParties:
@@ -692,9 +699,7 @@ export const giveConsent = async (
 
       if (parentConsent) {
         await parentConsent.updateOne({
-          $push: {
-            children: newConsent._id,
-          },
+          child: newConsent._id,
         });
       }
 
@@ -713,8 +718,8 @@ export const giveConsent = async (
 
 /**
  * Optional context allowing a guardian to give a consent on behalf of a
- * managed user. Additive: when omitted, giveConsentUser behaves exactly as the
- * regular self-service flow.
+ * managed user. Additive: when omitted, processGiveConsentUser behaves exactly
+ * as the regular self-service flow.
  */
 export type GiveConsentOnBehalf = {
   /**
@@ -741,8 +746,12 @@ export type GiveConsentOnBehalf = {
  * Gives consent on a contractualised data exchange
  * This method is initiated by a call from the User
  * he must be authenticated to perform it
+ *
+ * Not an Express handler: it takes a 4th `onBehalf` argument, and Express
+ * treats any 4-argument function as an error handler. Routes must use
+ * `giveConsentUser`; guardianship calls this function directly.
  */
-export const giveConsentUser = async (
+export const processGiveConsentUser = async (
   req: Request,
   res: Response,
   next: NextFunction,
@@ -760,7 +769,7 @@ export const giveConsentUser = async (
     const { privacyNoticeId, email, event } = req.body;
     let { data } = req.body;
 
-    if (data.length === 0) {
+    if (data && data.length === 0) {
       throw new BadRequestError("Data are empty", [
         { field: "data", message: "can't be empty" },
       ]);
@@ -769,12 +778,9 @@ export const giveConsentUser = async (
     const dataProcessingId: string = req.body.dataProcessingId;
 
     if (!privacyNoticeId)
-      throw new BadRequestError("Missing privacyNoticeId", [
-        { field: "privacyNoticeId", message: "Mandatory field" },
-      ]);
+      return res.status(400).json({ error: "Missing privacyNoticeId" });
 
     const privacyNotice = await PrivacyNotice.findById(privacyNoticeId);
-
     if (!privacyNotice)
       return res.status(404).json({ error: "privacy notice not found" });
 
@@ -1026,7 +1032,6 @@ export const giveConsentUser = async (
       privacyNotice: privacyNotice._id,
       status: { $in: ["revoked", "terminated"] },
       data: data?.length > 0 ? data : [...privacyNotice.data],
-      child: null,
       user: userId,
     });
     let parentConsentId = null;
@@ -1046,7 +1051,6 @@ export const giveConsentUser = async (
         dataConsumer: dataConsumer?._id,
         recipients: privacyNotice.recipients,
         purposes: [...privacyNotice.purposes],
-        parent: parentConsentId,
         data: data?.length > 0 ? data : [...privacyNotice.data],
         status: "refused",
         consented: false,
@@ -1055,7 +1059,7 @@ export const giveConsentUser = async (
         recipientThirdParties:
           dataProcessingId && privacyNotice?.dataProcessings.length > 0
             ? privacyNotice?.dataProcessings.find(
-                (element) => element.catalogId.toString() === dataProcessingId
+                (element) => element.catalogId === dataProcessingId
               )
             : [],
       });
@@ -1069,16 +1073,16 @@ export const giveConsentUser = async (
         dataConsumer: dataConsumer?._id,
         recipients: privacyNotice.recipients,
         purposes: [...privacyNotice.purposes],
-        parent: parentConsentId,
         data: data?.length > 0 ? data : [...privacyNotice.data],
         status: "granted",
+        parent: parentConsentId,
         consented: true,
         contract: privacyNotice.contract,
         event: [{ ...consentEvent.given, ...(onBehalf?.eventMeta ?? {}) }],
         recipientThirdParties:
           dataProcessingId && privacyNotice?.dataProcessings.length > 0
             ? privacyNotice?.dataProcessings.find(
-                (element) => element.catalogId.toString() === dataProcessingId
+                (element) => element.catalogId === dataProcessingId
               )
             : [],
       });
@@ -1092,7 +1096,9 @@ export const giveConsentUser = async (
 
     if (parentConsent) {
       await parentConsent.updateOne({
-        child: newConsent._id,
+        $push: {
+          children: newConsent._id,
+        },
       });
     }
 
@@ -1109,6 +1115,16 @@ export const giveConsentUser = async (
     next(err);
   }
 };
+
+/**
+ * Express handler for POST /consents/user (self-service consent).
+ * Must keep exactly 3 parameters: see processGiveConsentUser.
+ */
+export const giveConsentUser = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => processGiveConsentUser(req, res, next);
 
 /**
  * Gives consent on email validation from the user.
@@ -1347,9 +1363,6 @@ export const giveConsentOnEmailValidation = async (
   }
 };
 
-/**
- * Revoke consent
- */
 export const revokeConsent = async (
   req: Request,
   res: Response,
@@ -1389,7 +1402,7 @@ export const triggerDataExchange = async (
   }
 };
 
-const triggerDataExchangeByConsentId = async (
+export const triggerDataExchangeByConsentId = async (
   consentId: string,
   res: Response
 ) => {
@@ -1703,8 +1716,8 @@ export const getAvailableExchanges = async (
       throw new Error("Participant not found");
     }
 
-    if (!as) {
-      throw new Error("Missing parameters");
+    if (!as || !["provider", "consumer"].includes(as)) {
+      return res.status(400).json({ error: "Missing parameters" });
     }
 
     const exchanges = await getAvailableExchangesForParticipant(
@@ -2391,6 +2404,10 @@ export const redirectPDI = async (
         req.pdiTicket?.userIdentifier ?? req.query.userIdentifier;
       let consent = null;
 
+      if (!userIdentifier) {
+        return res.status(400).json({ message: "Missing userIdentifier" });
+      }
+
       if (
         privacyNoticeId !== undefined &&
         (typeof privacyNoticeId !== "string" ||
@@ -2400,14 +2417,13 @@ export const redirectPDI = async (
       }
 
       if (
-        userIdentifier !== undefined &&
-        (typeof userIdentifier !== "string" ||
-          !mongoose.isValidObjectId(userIdentifier))
+        typeof userIdentifier !== "string" ||
+        !mongoose.isValidObjectId(userIdentifier)
       ) {
         return res.status(400).json({ message: "invalid userIdentifier" });
       }
 
-      if (privacyNoticeId && userIdentifier) {
+      if (privacyNoticeId) {
         consent = await Consent.findOne({
           privacyNotice: privacyNoticeId,
           status: "granted",
@@ -2427,7 +2443,7 @@ export const redirectPDI = async (
         });
       }
 
-      res.redirect(
+      return res.redirect(
         `${
           process.env.PDI_ENDPOINT
         }?userIdentifier=${userIdentifier}&participant=${participantId}${
@@ -2435,7 +2451,7 @@ export const redirectPDI = async (
         }${consent ? `&consentId=${consent.id}` : ""}`
       );
     } else {
-      res.status(400).json({
+      return res.status(400).json({
         message: "No PDI endpoint setup.",
       });
     }

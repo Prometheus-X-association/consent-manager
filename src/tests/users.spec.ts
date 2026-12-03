@@ -10,6 +10,7 @@ import {
   testUser1,
   testUser2,
 } from "./fixtures/testAccount";
+import mongoose from "mongoose";
 
 describe("Users Routes Tests", () => {
   let serverInstance: {
@@ -25,7 +26,15 @@ describe("Users Routes Tests", () => {
   before(async () => {
     serverInstance = await startServer(9090);
 
-    process.env.X_VISIONSTRUST_CONSENT_KEY = "test-consent-key";
+    process.env.X_CATALOG_CONSENT_KEY = "test-consent-key";
+
+    try {
+      await mongoose.connect(process.env.MONGO_URI_TEST);
+      await mongoose.connection.dropDatabase();
+    } catch (error) {
+      console.error("Error connecting to MongoDB:", error);
+      throw error;
+    }
 
     //create new participant
     const participantData = testParticipant3;
@@ -63,7 +72,7 @@ describe("Users Routes Tests", () => {
       .post(`/v1/users/signup`)
       .send(user1);
 
-    userId = firstUserSignup.body._id;
+    userId = firstUserSignup.body.user._id;
 
     //create user identifier for the two participants
     const participantUserIdentifierResponse = await supertest(
@@ -276,8 +285,8 @@ describe("Users Routes Tests", () => {
             { email: "user2@example.com", internalID: "id2" },
           ],
         });
-      expect(400);
-      //error message inapropriate
+      expect(response.status).to.equal(200);
+      expect(response.body).to.be.an("array").that.is.empty;
     });
 
     it("should fail to register user identifiers with missing fields", async () => {
@@ -325,7 +334,7 @@ describe("Users Routes Tests", () => {
     it("should get a all to false", async () => {
       const response = await supertest(serverInstance.app)
         .post(`/v1/users/identifier/search`)
-        .set("x-visionstrust-consent-key", "test-consent-key")
+        .set("x-catalog-consent-key", "test-consent-key")
         .send({
           email: testUser1.email,
           selfDescription: "test",
@@ -341,13 +350,12 @@ describe("Users Routes Tests", () => {
     it("should get a participant exist but no userIdentifier and user", async () => {
       const response = await supertest(serverInstance.app)
         .post(`/v1/users/identifier/search`)
-        .set("x-visionstrust-consent-key", "test-consent-key")
+        .set("x-catalog-consent-key", "test-consent-key")
         .send({
           email: "test",
           selfDescription: testParticipant3.selfDescriptionURL,
         })
         .expect(200);
-      console.log(response);
       expect(response.body).to.have.property("participantExists", true);
       expect(response.body).to.have.property("userIdentifierExists", false);
       expect(response.body).to.have.property("userIdentifier");
@@ -357,7 +365,7 @@ describe("Users Routes Tests", () => {
     it("should get user identifier by email", async () => {
       const response = await supertest(serverInstance.app)
         .post(`/v1/users/identifier/search`)
-        .set("x-visionstrust-consent-key", "test-consent-key")
+        .set("x-catalog-consent-key", "test-consent-key")
         .send({
           email: testUser1.email,
           selfDescription: testParticipant3.selfDescriptionURL,
@@ -375,10 +383,7 @@ describe("Users Routes Tests", () => {
     it("should get user by email", async () => {
       const response = await supertest(serverInstance.app)
         .post(`/v1/users/search`)
-        .set(
-          "x-visionstrust-consent-key",
-          process.env.X_VISIONSTRUST_CONSENT_KEY
-        )
+        .set("x-catalog-consent-key", process.env.X_CATALOG_CONSENT_KEY)
         .send({
           email: testUser1.email,
         })
@@ -390,10 +395,7 @@ describe("Users Routes Tests", () => {
     it("should not get user by email", async () => {
       const response = await supertest(serverInstance.app)
         .post(`/v1/users/search`)
-        .set(
-          "x-visionstrust-consent-key",
-          process.env.X_VISIONSTRUST_CONSENT_KEY
-        )
+        .set("x-catalog-consent-key", process.env.X_CATALOG_CONSENT_KEY)
         .send({
           email: "test@test.com",
         })
@@ -407,10 +409,7 @@ describe("Users Routes Tests", () => {
     it("should inject user identifier", async () => {
       const response = await supertest(serverInstance.app)
         .post(`/v1/users/identifier`)
-        .set(
-          "x-visionstrust-consent-key",
-          process.env.X_VISIONSTRUST_CONSENT_KEY
-        )
+        .set("x-catalog-consent-key", process.env.X_CATALOG_CONSENT_KEY)
         .send({
           userId: userId,
           userIdentifiers: [
