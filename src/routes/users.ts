@@ -12,7 +12,7 @@ import {
   getUserByEmail,
   injectUserIdentifier,
 } from "../controllers/usersController";
-import { verifyParticipantJWT, verifyUserJWT } from "../middleware/auth";
+import { verifyParticipantJWT, verifyUserSession } from "../middleware/auth";
 import { consentKeyCheck } from "../middleware/consentKeyCheck";
 const r: Router = Router();
 
@@ -34,7 +34,7 @@ r.delete("/logout", async (req, res, next) => {
     next(err);
   }
 });
-r.get("/me", verifyUserJWT, me);
+r.get("/me", verifyUserSession, me);
 
 r.post("/identifier/search", consentKeyCheck, getUserIdentifierByEmail);
 
@@ -48,7 +48,7 @@ r.post("/register", verifyParticipantJWT, registerUserIdentifier);
 r.post("/registers", verifyParticipantJWT, registerUserIdentifiers);
 r.put("/:id", verifyParticipantJWT, updateUserById);
 r.delete("/:id", verifyParticipantJWT, deleteUserById);
-r.get("/:userId/", getUserById);
+r.get("/:userId/", verifyUserSession, getUserById);
 r.get("/:userId/:consentId");
 
 export default r;

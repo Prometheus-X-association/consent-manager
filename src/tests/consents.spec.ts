@@ -39,6 +39,7 @@ let contract2base64: string;
 let privacyNoticeId: string;
 let dataProcessingId: string;
 let consentId: string;
+let grantedConsentId: string;
 const token = crypto.randomUUID();
 
 describe("Consent Routes Tests", function () {
@@ -165,6 +166,7 @@ describe("Consent Routes Tests", function () {
       .get(
         `/v1/consents/${providerUserIdentifier}/${providerBase64}/${consumerBase64}`
       )
+      .set("Authorization", providerJWT)
       .set("x-user-key", providerUserIdentifier)
       .expect(200);
     privacyNoticeId = response.body[0]?._id;
@@ -191,6 +193,7 @@ describe("Consent Routes Tests", function () {
     setupnockMocks(providerBase64);
     const response = await supertest(serverInstance.app)
       .get(`/v1/consents/privacy-notices/${privacyNoticeId}`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", providerUserIdentifier)
       .expect(200);
     expect(response.body).to.not.be.empty;
@@ -211,6 +214,7 @@ describe("Consent Routes Tests", function () {
     setupnockMocks(providerBase64);
     const response = await supertest(serverInstance.app)
       .post(`/v1/consents`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", providerUserIdentifier)
       .send({
         privacyNoticeId: privacyNoticeId,
@@ -252,6 +256,7 @@ describe("Consent Routes Tests", function () {
     setupnockMocks(providerBase64);
     const response = await supertest(serverInstance.app)
       .post(`/v1/consents/${consentId}/data-exchange`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", providerUserIdentifier)
       .expect(200);
     expect(response.body).to.have.property(
@@ -354,6 +359,7 @@ describe("Consent Routes Tests", function () {
       .expect(201);
     expect(response.body.event[0].eventState).to.equal("consent given");
     expect(response.body.piiProcessing.privacyNotice).to.equal(privacyNoticeId);
+    grantedConsentId = response.body.record.recordId;
   });
 
   // giveChildConsent (guardian consents on behalf of a managed child)
@@ -438,6 +444,7 @@ describe("Consent Routes Tests", function () {
   it("should getUserConsentById - by user", async () => {
     const response = await supertest(serverInstance.app)
       .get(`/v1/consents/me/${consentId}`)
+      .set("Authorization", providerJWT)
       .set("x-user-key", providerUserIdentifier)
       .expect(200);
     // La route renvoie un consent receipt, pas le document Consent brut
@@ -477,7 +484,7 @@ describe("Consent Routes Tests", function () {
       dataExchangeId: "5f6dd4e3495aebd3aca59529",
     });
     const response = await supertest(serverInstance.app)
-      .post(`/v1/consents/${consentId}/token`)
+      .post(`/v1/consents/${grantedConsentId}/token`)
       .set("Authorization", providerJWT)
       .send({
         token,
@@ -500,7 +507,7 @@ describe("Consent Routes Tests", function () {
     });
     setupnockMocks(providerBase64);
     const response = await supertest(serverInstance.app)
-      .post(`/v1/consents/${consentId}/validate`)
+      .post(`/v1/consents/${grantedConsentId}/validate`)
       .set("Authorization", providerJWT)
       .send({
         token,
@@ -530,6 +537,7 @@ describe("Consent Routes Tests", function () {
     it("should not getUserConsent by a non-existent Id", async () => {
       const response = await supertest(serverInstance.app)
         .get(`/v1/consents/me/${nonExistentId}`)
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .expect(404);
       console.log("response getUserConsent", response.body);
@@ -583,6 +591,7 @@ describe("Consent Routes Tests", function () {
         .get(
           `/v1/consents/${nonExistentId}/${providerBase64}/${consumerBase64}`
         )
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .expect(404);
       console.log(response.body);
@@ -596,6 +605,7 @@ describe("Consent Routes Tests", function () {
         .get(
           `/v1/consents/${providerUserIdentifier}/${providerBase64}/${consumer2Base64}`
         )
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .expect(404);
       console.log(response.body);
@@ -635,6 +645,7 @@ describe("Consent Routes Tests", function () {
       setupnockMocks(providerBase64);
       const response = await supertest(serverInstance.app)
         .get(`/v1/consents/privacy-notices/${nonExistentId}`)
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .expect(404);
       expect(response.body.error).to.equal("Privacy notice not found");
@@ -730,6 +741,7 @@ describe("Consent Routes Tests", function () {
       setupnockMocks(providerBase64);
       const response = await supertest(serverInstance.app)
         .delete(`/v1/consents/${nonExistentId}`)
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .expect(404);
       expect(response.body.error).to.equal("Consent not found");
@@ -745,6 +757,7 @@ describe("Consent Routes Tests", function () {
       setupnockMocks(providerBase64);
       const response = await supertest(serverInstance.app)
         .post(`/v1/consents/6601a6265cbdad603e4e9a8c/data-exchange`)
+        .set("Authorization", providerJWT)
         .set("x-user-key", providerUserIdentifier)
         .send({ privacyNoticeId: privacyNoticeId })
         .expect(404);
@@ -784,10 +797,10 @@ describe("Consent Routes Tests", function () {
       });
       setupnockMocks(providerBase64);
       const response = await supertest(serverInstance.app)
-        .post(`/v1/consents/${consentId}/validate`)
+        .post(`/v1/consents/${grantedConsentId}/validate`)
         .set("Authorization", providerJWT)
         .send({
-          notAttachedToken,
+          token: notAttachedToken,
         })
         .expect(400);
       expect(response.body).to.have.property(

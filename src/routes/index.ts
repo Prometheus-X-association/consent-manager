@@ -11,7 +11,7 @@ import usersRouter from "./users";
 import participantsRouter from "./participants";
 import dataExchangeRouter from "./dataExchange";
 import guardianshipRouter from "./guardianship";
-import { verifyUserJWT } from "../middleware/auth";
+import { verifyUserSession } from "../middleware/auth";
 import { ConsentAgentRouter } from "contract-agent";
 
 const API_PREFIX = process.env.API_PREFIX;
@@ -27,7 +27,7 @@ export const loadRoutes = (app: Application) => {
   app.use(API_PREFIX + "/data-exchange", dataExchangeRouter);
   app.use(API_PREFIX + "/guardianship", guardianshipRouter);
 
-  app.use(API_PREFIX + "/", verifyUserJWT, ConsentAgentRouter);
+  app.use(API_PREFIX + "/", verifyUserSession, ConsentAgentRouter);
 
   app.use("/docs", swaggerUI.serve, swaggerUI.setup(swaggerSpec));
   app.use(globalErrorHandler);

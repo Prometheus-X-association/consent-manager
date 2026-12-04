@@ -30,7 +30,13 @@ export const signup = async (
   next: NextFunction
 ) => {
   try {
-    const { firstName, lastName, email, password } = req.body;
+    const { firstName, lastName, email, password } = req.body ?? {};
+
+    if (typeof email !== "string" || !email) {
+      return res
+        .status(400)
+        .json({ message: "email must be a non-empty string" });
+    }
 
     // Accounts with a completed password cannot sign up again with the same email.
     // Accounts without a password (guardian-managed, not yet completed) are not
@@ -72,6 +78,11 @@ export const signup = async (
  */
 export const me = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!req.user?.id) {
+      return res
+        .status(401)
+        .json({ message: "No user linked to this identifier" });
+    }
     const { id } = req.user;
     const user = await User.findById(id).select("-password");
 
@@ -111,7 +122,19 @@ export const login = async (
   next: NextFunction
 ) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body ?? {};
+
+    if (
+      typeof email !== "string" ||
+      !email ||
+      typeof password !== "string" ||
+      !password
+    ) {
+      return res
+        .status(400)
+        .json({ message: "email and password must be non-empty strings" });
+    }
+
     const user = await User.findOne({ email });
 
     if (!user) {
@@ -197,7 +220,7 @@ export const deleteUserById = async (
 };
 
 /**
- * Finds a user by ID and returns it
+ * Returns the authenticated user's own profile; any other user ID is refused.
  */
 export const getUserById = async (
   req: Request,
@@ -205,6 +228,9 @@ export const getUserById = async (
   next: NextFunction
 ) => {
   try {
+    if (!req.user?.id || String(req.user.id) !== req.params.userId) {
+      return res.status(403).json({ message: "Forbidden" });
+    }
     const user = await User.findById(req.params.userId).select(USER_SELECTION);
     if (!user) return res.status(404).json({ message: "User not found" });
 
