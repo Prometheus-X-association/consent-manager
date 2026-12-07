@@ -168,6 +168,42 @@ export interface IPendingGuardianship extends Document {
   updatedAt: Date;
 }
 
+export interface IConsentValidationContext {
+  privacyNotice: string;
+  dataProvider: string;
+  dataConsumer: string;
+  providerUser?: string;
+  consumerUser?: string;
+  providerUserIdentifier?: string;
+  consumerUserIdentifier?: string;
+  triggerDataExchange?: string;
+  data?: string;
+}
+
+export interface IPendingConsentValidation extends Document {
+  /** SHA-256 hash of the raw token sent by email. */
+  token: string;
+  /** Consent request parameters, stored server-side instead of in the link. */
+  context: IConsentValidationContext;
+  /** Token expiry (24h from creation). */
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IPdiTicket extends Document {
+  /** SHA-256 hash of the raw ticket handed to the connector. */
+  token: string;
+  /** Participant that requested the ticket. */
+  participant: Types.ObjectId;
+  /** User identifier the ticket is bound to, attached to that participant. */
+  userIdentifier: Types.ObjectId;
+  /** Ticket expiry (about 60s from creation). */
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface IConsent extends Document, AllSchemas {
   /**
    * The ID of the user

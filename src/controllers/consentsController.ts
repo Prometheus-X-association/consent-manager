@@ -33,6 +33,27 @@ import mongoose from "mongoose";
 import { populatePrivacyNotice } from "../utils/populatePrivacyNotice";
 import { consentToConsentReceipt } from "../utils/consentReceipt";
 import { consentEvent } from "../utils/consentEvent";
+import PendingConsentValidation from "../models/PendingConsentValidation/PendingConsentValidation.model";
+import PdiTicket, { hashPdiTicket } from "../models/PdiTicket/PdiTicket.model";
+import { PARTICIPANT_SELECTION } from "../utils/schemaSelection";
+import { callerConsentFilter } from "../middleware/consentAccess";
+import {
+  CONSENT_PARTY_SELECTION,
+  CONSENT_USER_IDENTIFIER_SELECTION,
+  consentAudienceOf,
+  getConsentParties,
+  signConsentEnvelope,
+  toAuthoritativeConsent,
+} from "../utils/consentSignature";
+
+const CONSENT_VALIDATION_TTL_MS = 1000 * 60 * 60 * 24;
+const PDI_TICKET_TTL_MS = 1000 * 60;
+
+/**
+ * Hashes an email validation token before storage or lookup.
+ */
+const hashValidationToken = (token: string) =>
+  crypto.createHash("sha256").update(token).digest("hex");
 
 const consentSignaturePrivateKey = readFileSync(
   path.join(__dirname, "..", "config", "keys", "consentSignature.pem")
@@ -71,26 +92,16 @@ export const getUserConsents = async (
       filters["$and"].push({ child: { $exists: false } });
     }
 
-    let consents;
-    if (req.user && req.user?.id) {
-      filters["$and"].push({ user: req.user?.id });
+    const callerFilter = callerConsentFilter(req);
+    if (!callerFilter)
+      return res.status(401).json({ error: "user unauthenticated" });
+    filters["$and"].push(callerFilter);
 
-      consents = await Consent.find(filters)
-        .skip(skip)
-        .limit(parseInt(limit.toString()));
-    } else if (req.userIdentifier && req.userIdentifier?.id) {
-      filters["$and"].push({
-        $or: [
-          { consumerUserIdentifier: req.userIdentifier?.id },
-          { providerUserIdentifier: req.userIdentifier?.id },
-        ],
-      });
-      consents = await Consent.find(filters)
-        .skip(skip)
-        .limit(parseInt(limit.toString()));
-    }
+    const consents = await Consent.find(filters)
+      .skip(skip)
+      .limit(parseInt(limit.toString()));
 
-    const totalCount = await Consent.countDocuments();
+    const totalCount = await Consent.countDocuments(filters);
 
     const totalPages = Math.ceil(totalCount / parseInt(limit.toString()));
 
@@ -109,6 +120,15 @@ export const getUserConsents = async (
     next(err);
   }
 };
+
+/**
+ * True unless a participant acts on behalf of the user and is neither of the given parties
+ */
+const isDelegationParty = (req: Request, ...parties: unknown[]) =>
+  !req.delegation ||
+  parties.some(
+    (party) => party && String(party) === req.delegation.participant
+  );
 
 /**
  * Gets the privacy notices for a consent based on existing
@@ -346,23 +366,10 @@ export const getUserConsentById = async (
   next: NextFunction
 ) => {
   try {
-    let consent;
-    if (req.user && req.user?.id) {
-      const userId = req.user?.id;
-
-      consent = await Consent.findOne({
-        _id: req.params.id,
-        user: userId,
-      });
-    } else if (req.userIdentifier && req.userIdentifier?.id) {
-      consent = await Consent.findOne({
-        _id: req.params.id,
-        $or: [
-          { consumerUserIdentifier: req.userIdentifier?.id },
-          { providerUserIdentifier: req.userIdentifier?.id },
-        ],
-      });
-    }
+    const callerFilter = callerConsentFilter(req);
+    const consent = callerFilter
+      ? await Consent.findOne({ _id: req.params.id, ...callerFilter })
+      : null;
 
     if (!consent) throw new NotFoundError();
 
@@ -437,6 +444,11 @@ export const giveConsent = async (
       return res
         .status(404)
         .json({ error: "Data consumer not found in privacy notice" });
+
+    if (!isDelegationParty(req, dataProvider?._id, dataConsumer?._id))
+      return res.status(403).json({
+        error: "the acting participant is not a party to this privacy notice",
+      });
 
     let consumerUserIdentifier = await UserIdentifier.findOne({
       attachedParticipant: dataConsumer?._id,
@@ -790,6 +802,11 @@ export const processGiveConsentUser = async (
         .status(404)
         .json({ error: "Data consumer not found in privacy notice" });
 
+    if (!isDelegationParty(req, dataProvider?._id, dataConsumer?._id))
+      return res.status(403).json({
+        error: "the acting participant is not a party to this privacy notice",
+      });
+
     // Find user identifiers
     let providerUserIdentifier = user.identifiers.find(
       (id) =>
@@ -1110,7 +1127,8 @@ export const giveConsentUser = (
 ) => processGiveConsentUser(req, res, next);
 
 /**
- * Gives consent on email validation from the user
+ * Gives consent on email validation from the user.
+ * The link only carries a single-use random token; the request parameters are read from the server-side record.
  */
 export const giveConsentOnEmailValidation = async (
   req: Request,
@@ -1118,6 +1136,19 @@ export const giveConsentOnEmailValidation = async (
   next: NextFunction
 ) => {
   try {
+    const { token } = req.query;
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+      return res.status(400).json({ error: "invalid or expired link" });
+    }
+
+    const pending = await PendingConsentValidation.findOneAndDelete({
+      token: hashValidationToken(token),
+      expiresAt: { $gt: new Date() },
+    }).lean();
+    if (!pending) {
+      return res.status(400).json({ error: "invalid or expired link" });
+    }
+
     const {
       dataProvider,
       dataConsumer,
@@ -1128,17 +1159,13 @@ export const giveConsentOnEmailValidation = async (
       consumerUserIdentifier,
       providerUser,
       consumerUser,
-      dataProcessingId,
-    } = req.query;
-    const decodedDP = decodeURIComponent(dataProvider.toString());
-    const decodedDC = decodeURIComponent(dataConsumer.toString());
-    const decodedPN = decodeURIComponent(privacyNotice.toString());
-    let decodedData;
+    } = pending.context;
+    const decodedDP = dataProvider;
+    const decodedPN = privacyNotice;
     let selectedData;
 
-    if (data !== undefined && data && data !== "undefined") {
-      decodedData = decodeURIComponent(data.toString());
-      selectedData = JSON.parse(decodedData);
+    if (data) {
+      selectedData = JSON.parse(data);
     }
 
     const pn = await PrivacyNotice.findById(decodedPN);
@@ -1272,9 +1299,6 @@ export const giveConsentOnEmailValidation = async (
       consumerUserIdentifier: consumerUserIdentifier,
       contract: pn.contract,
       event: [consentEvent.given],
-      recipientThirdParties: pn.dataProcessings
-        .find((element) => element.catalogId.toString() === dataProcessingId)
-        ?.infrastructureServices.map((infra) => infra.participant),
     });
 
     await Promise.all([userToUpdate.save(), consent.save()]);
@@ -1282,7 +1306,7 @@ export const giveConsentOnEmailValidation = async (
     if (triggerDataExchangeParams) {
       try {
         const consentDocument: any = await Consent.findById(consent._id)
-          .populate([{ path: "dataProvider" }])
+          .populate([{ path: "dataProvider", select: PARTICIPANT_SELECTION }])
           .lean();
         if (!consentDocument)
           return res.status(404).json({ error: "consent not found" });
@@ -1297,7 +1321,8 @@ export const giveConsentOnEmailValidation = async (
           ...consentDocument,
         };
 
-        const { signedConsent, encrypted } = encryptPayloadAndKey(payload);
+        const { signedConsent, encrypted, consentSignature } =
+          await sealConsent(payload);
 
         try {
           await axios.post(
@@ -1305,6 +1330,7 @@ export const giveConsentOnEmailValidation = async (
             {
               signedConsent,
               encrypted,
+              consentSignature,
             }
           );
 
@@ -1343,23 +1369,10 @@ export const revokeConsent = async (
   next: NextFunction
 ) => {
   try {
-    let consent;
-    if (req.user && req.user?.id) {
-      const userId = req.user?.id;
-
-      consent = await Consent.findOne({
-        _id: req.params.id,
-        user: userId,
-      });
-    } else if (req.userIdentifier?.id) {
-      consent = await Consent.findOne({
-        _id: req.params.id,
-        $or: [
-          { consumerUserIdentifier: req.userIdentifier?.id },
-          { providerUserIdentifier: req.userIdentifier?.id },
-        ],
-      });
-    }
+    const callerFilter = callerConsentFilter(req);
+    const consent = callerFilter
+      ? await Consent.findOne({ _id: req.params.id, ...callerFilter })
+      : null;
     if (!consent) throw new NotFoundError("Consent not found");
 
     consent.consented = false;
@@ -1413,11 +1426,13 @@ export const triggerDataExchangeByConsentId = async (
 
     const payload = { ...consent };
 
-    const { signedConsent, encrypted } = encryptPayloadAndKey(payload);
+    const { signedConsent, encrypted, consentSignature } = await sealConsent(
+      payload
+    );
 
     const consentExportResponse = await axios.post(
       consent.dataProvider.endpoints.consentExport,
-      { signedConsent, encrypted }
+      { signedConsent, encrypted, consentSignature }
     );
 
     const consentReceipt = await consentToConsentReceipt(consent);
@@ -1469,6 +1484,15 @@ export const attachTokenToConsent = async (
       .lean();
     if (!consent) return res.status(404).json({ error: "Consent not found" });
 
+    if (String(consent.dataProvider?._id) !== String(req.userParticipant?.id))
+      return res.status(403).json({ error: "forbidden" });
+
+    if (consent.status !== "granted")
+      return res.status(403).json({ error: "consent is not granted" });
+
+    if (typeof token !== "string" || !token)
+      return res.status(400).json({ error: "invalid token" });
+
     const updatedConsent = await Consent.findByIdAndUpdate(
       consentId,
       {
@@ -1489,7 +1513,9 @@ export const attachTokenToConsent = async (
       providerDataExchangeId,
     };
 
-    const { signedConsent, encrypted } = encryptPayloadAndKey(payload);
+    const { signedConsent, encrypted, consentSignature } = await sealConsent(
+      payload
+    );
 
     try {
       await axios.post(
@@ -1498,6 +1524,7 @@ export const attachTokenToConsent = async (
           dataProviderEndpoint: consent.dataProvider.endpoints.dataExport,
           signedConsent,
           encrypted,
+          consentSignature,
         },
         { headers: { "Content-Type": "application/json" } }
       );
@@ -1515,7 +1542,10 @@ export const attachTokenToConsent = async (
 };
 
 /**
- * Verifies the token & consent validity
+ * Verifies the token & consent validity.
+ * Refuses consents that are not granted, always returns the caller roles on the consent (possibly none)
+ * and returns the authoritative consent to the participants entitled to process it.
+ * Without a token, only an entitled participant gets an answer and verified stays false.
  */
 export const verifyToken = async (
   req: Request,
@@ -1524,21 +1554,78 @@ export const verifyToken = async (
 ) => {
   try {
     const { consentId } = req.params;
-    const { token } = req.body;
-    const consent = await Consent.findById(consentId);
+    const { token } = req.body ?? {};
+    const consent: any = await Consent.findById(consentId)
+      .populate([
+        { path: "dataConsumer", select: CONSENT_PARTY_SELECTION },
+        { path: "dataProvider", select: CONSENT_PARTY_SELECTION },
+        {
+          path: "providerUserIdentifier",
+          select: CONSENT_USER_IDENTIFIER_SELECTION,
+        },
+        {
+          path: "consumerUserIdentifier",
+          select: CONSENT_USER_IDENTIFIER_SELECTION,
+        },
+      ])
+      .lean();
     if (!consent) return res.status(404).json({ error: "Consent not found" });
-    const consentToken = consent.token;
-    if (!consentToken || token !== consentToken)
-      return res
-        .status(400)
-        .json({ error: "token does not match consent token" });
 
-    return res
-      .status(200)
-      .json({ message: "token matches consent token", verified: true });
+    const hasToken = token !== undefined && token !== null;
+    const parties = await getConsentParties(consent);
+    const callerRoles =
+      parties.find((party) => party.id === String(req.userParticipant?.id))
+        ?.roles ?? [];
+
+    if (hasToken) {
+      if (
+        typeof token !== "string" ||
+        !consent.token ||
+        token !== consent.token
+      )
+        return res
+          .status(400)
+          .json({ error: "token does not match consent token" });
+    } else if (callerRoles.length === 0) {
+      return res.status(403).json({ error: "forbidden" });
+    }
+
+    if (consent.status !== "granted")
+      return res.status(403).json({
+        error: "consent is not granted",
+        verified: false,
+        status: consent.status,
+      });
+
+    return res.status(200).json({
+      message: hasToken ? "token matches consent token" : "consent is granted",
+      verified: hasToken,
+      callerRoles,
+      ...(callerRoles.length > 0
+        ? { consent: toAuthoritativeConsent(consent) }
+        : {}),
+    });
   } catch (err) {
     next(err);
   }
+};
+
+/**
+ * Encrypts a consent for the connectors and signs the result for the participants entitled to process it
+ */
+export const sealConsent = async (payload: any) => {
+  const sealed = encryptPayloadAndKey(payload);
+  if (!sealed) throw new Error("consent encryption failed");
+
+  const parties = await getConsentParties(payload);
+  const consentSignature = signConsentEnvelope({
+    signedConsent: sealed.signedConsent,
+    consentId: String(payload._id),
+    audience: parties.map((party) => consentAudienceOf(party.clientID)),
+    privateKey: consentSignaturePrivateKey,
+  });
+
+  return { ...sealed, consentSignature };
 };
 
 export const encryptPayloadAndKey = (payload: object) => {
@@ -1620,7 +1707,7 @@ export const getAvailableExchanges = async (
   next: NextFunction
 ) => {
   try {
-    const { userParticipant } = req.session;
+    const { userParticipant } = req;
     const { as } = req.params;
 
     const participant = await Participant.findById(userParticipant.id).lean();
@@ -1668,13 +1755,16 @@ const dataExchanges = async (consentId: string) => {
     ...consent,
   };
 
-  const { signedConsent, encrypted } = encryptPayloadAndKey(payload);
+  const { signedConsent, encrypted, consentSignature } = await sealConsent(
+    payload
+  );
 
   const consentExportResponse = await axios.post(
     consent.dataProvider.endpoints.consentExport,
     {
       signedConsent,
       encrypted,
+      consentSignature,
     }
   );
 
@@ -2123,23 +2213,31 @@ const sendEmail = async ({
   consumerUserIdentifier?: any;
   triggerDataExchange?: any;
 }) => {
-  const validationURL = `${process.env.APP_ENDPOINT}${
-    process.env.API_PREFIX
-  }/consents/emailverification?privacyNotice=${privacyNotice.id}${
-    providerUser ? `&providerUser=${providerUser}` : ""
-  }${
-    consumerUser ? `&consumerUser=${consumerUser}` : ""
-  }&dataProvider=${dataProviderId}&dataConsumer=${dataConsumerId}${
-    consumerUserIdentifier
-      ? `&consumerUserIdentifier=${consumerUserIdentifier?._id}`
-      : ""
-  }${
-    providerUserIdentifier
-      ? `&providerUserIdentifier=${providerUserIdentifier?._id}`
-      : ""
-  }${
-    triggerDataExchange ? `&triggerDataExchange=${triggerDataExchange}` : ""
-  }&data=${JSON.stringify(data ?? privacyNotice.data)}`;
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const optionalId = (value: any) =>
+    value !== undefined && value !== null ? String(value) : undefined;
+  const selectedData = data ?? privacyNotice.data;
+
+  await PendingConsentValidation.create({
+    token: hashValidationToken(rawToken),
+    context: {
+      privacyNotice: String(privacyNotice.id),
+      dataProvider: String(dataProviderId),
+      dataConsumer: String(dataConsumerId),
+      providerUser: optionalId(providerUser),
+      consumerUser: optionalId(consumerUser),
+      providerUserIdentifier: optionalId(providerUserIdentifier?._id),
+      consumerUserIdentifier: optionalId(consumerUserIdentifier?._id),
+      triggerDataExchange: triggerDataExchange
+        ? String(triggerDataExchange)
+        : undefined,
+      data:
+        selectedData !== undefined ? JSON.stringify(selectedData) : undefined,
+    },
+    expiresAt: new Date(Date.now() + CONSENT_VALIDATION_TTL_MS),
+  });
+
+  const validationURL = `${process.env.APP_ENDPOINT}${process.env.API_PREFIX}/consents/emailverification?token=${rawToken}`;
 
   await MailchimpClient.sendMessageFromLocalTemplate(
     {
@@ -2248,10 +2346,49 @@ export const terminateConsent = async (
 };
 
 /**
- * @description redirect to the PDI frontend if ENV var configured
- * @param req
- * @param res
- * @param next
+ * Issues a single-use, short-lived PDI ticket bound to the calling participant and one of its user identifiers
+ */
+export const createPdiTicket = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { userIdentifier } = req.body ?? {};
+    if (
+      typeof userIdentifier !== "string" ||
+      !mongoose.isValidObjectId(userIdentifier)
+    ) {
+      return res.status(400).json({ error: "invalid userIdentifier" });
+    }
+
+    const owned = await UserIdentifier.findOne({
+      _id: userIdentifier,
+      attachedParticipant: req.userParticipant.id,
+    })
+      .select("_id")
+      .lean();
+    if (!owned) return res.status(403).json({ error: "forbidden" });
+
+    const ticket = crypto.randomBytes(32).toString("hex");
+    await PdiTicket.create({
+      token: hashPdiTicket(ticket),
+      participant: req.userParticipant.id,
+      userIdentifier,
+      expiresAt: new Date(Date.now() + PDI_TICKET_TTL_MS),
+    });
+
+    return res
+      .status(201)
+      .json({ ticket, expiresIn: PDI_TICKET_TTL_MS / 1000 });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Redirects to the PDI frontend if the ENV var is configured.
+ * The participant and user identifier come from the consumed ticket when there is one.
  */
 export const redirectPDI = async (
   req: Request,
@@ -2260,67 +2397,59 @@ export const redirectPDI = async (
 ) => {
   try {
     if (process.env.PDI_ENDPOINT) {
-      const { privacyNoticeId, userIdentifier } = req.query;
+      const { privacyNoticeId } = req.query;
+      const participantId =
+        req.pdiTicket?.participant ?? req.userParticipant.id;
+      const userIdentifier =
+        req.pdiTicket?.userIdentifier ?? req.query.userIdentifier;
+      let consent = null;
+
       if (!userIdentifier) {
         return res.status(400).json({ message: "Missing userIdentifier" });
       }
-      let consent = null;
 
-      if (userIdentifier && privacyNoticeId) {
+      if (
+        privacyNoticeId !== undefined &&
+        (typeof privacyNoticeId !== "string" ||
+          !mongoose.isValidObjectId(privacyNoticeId))
+      ) {
+        return res.status(400).json({ message: "invalid privacyNoticeId" });
+      }
+
+      if (
+        typeof userIdentifier !== "string" ||
+        !mongoose.isValidObjectId(userIdentifier)
+      ) {
+        return res.status(400).json({ message: "invalid userIdentifier" });
+      }
+
+      if (privacyNoticeId) {
         consent = await Consent.findOne({
-          $and: [
+          privacyNotice: privacyNoticeId,
+          status: "granted",
+          child: { $exists: false },
+          $or: [
             {
-              privacyNotice: new mongoose.Types.ObjectId(
-                privacyNoticeId.toString()
+              providerUserIdentifier: new mongoose.Types.ObjectId(
+                String(userIdentifier)
               ),
             },
             {
-              // Only an actionable (granted) consent should be surfaced to the
-              // iframe as an editable consentId. draft/pending consents are
-              // internal, user-less placeholders and would wrongly flip the UI
-              // to "Reconfirmer" for a brand-new user.
-              status: "granted",
-            },
-            {
-              child: { $exists: false },
-            },
-            {
-              $or: [
-                {
-                  providerUserIdentifier: new mongoose.Types.ObjectId(
-                    userIdentifier.toString()
-                  ),
-                },
-                {
-                  consumerUserIdentifier: new mongoose.Types.ObjectId(
-                    userIdentifier.toString()
-                  ),
-                },
-              ],
+              consumerUserIdentifier: new mongoose.Types.ObjectId(
+                String(userIdentifier)
+              ),
             },
           ],
         });
       }
 
-      const participantId = req.session?.userParticipant?.id ?? "";
-
-      if (consent) {
-        return res.redirect(
-          `${process.env.PDI_ENDPOINT}?userIdentifier=${
-            userIdentifier ?? ""
-          }&participant=${participantId}${
-            privacyNoticeId ? `&privacyNoticeId=${privacyNoticeId}` : ""
-          }&consentId=${consent.id}`
-        );
-      } else {
-        return res.redirect(
-          `${process.env.PDI_ENDPOINT}?userIdentifier=${
-            userIdentifier ?? ""
-          }&participant=${participantId}${
-            privacyNoticeId ? `&privacyNoticeId=${privacyNoticeId}` : ""
-          }`
-        );
-      }
+      return res.redirect(
+        `${
+          process.env.PDI_ENDPOINT
+        }?userIdentifier=${userIdentifier}&participant=${participantId}${
+          privacyNoticeId ? `&privacyNoticeId=${privacyNoticeId}` : ""
+        }${consent ? `&consentId=${consent.id}` : ""}`
+      );
     } else {
       return res.status(400).json({
         message: "No PDI endpoint setup.",

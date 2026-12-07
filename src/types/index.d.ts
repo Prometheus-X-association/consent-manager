@@ -33,6 +33,24 @@ declare module "express" {
     };
 
     /**
+     * Binding of the single-use PDI ticket consumed by this request.
+     * It identifies an end user of a participant and grants no participant route.
+     */
+    pdiTicket?: {
+      participant: string;
+      userIdentifier: string;
+    };
+
+    /**
+     * Set when a participant acts on behalf of one of its users (x-user-key):
+     * the request only reaches the consents this participant is a party to.
+     */
+    delegation?: {
+      participant: string;
+      userIdentifier: string;
+    };
+
+    /**
      * The targeted account with a guardian, set by the guardianship
      * authorization middlewares once the acting user is confirmed as a
      * guardian of this account.

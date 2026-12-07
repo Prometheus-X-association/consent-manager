@@ -21,12 +21,12 @@ Include as much of the following as possible:
 
 ## Response SLA
 
-| Milestone | Target |
-|---|---|
-| Acknowledgement | 2 business days |
-| Triage & severity rating | 7 days |
-| Fix/mitigation - Critical | 30 days |
-| Fix/mitigation - High/Medium | 90 days |
+| Milestone                    | Target          |
+| ---------------------------- | --------------- |
+| Acknowledgement              | 2 business days |
+| Triage & severity rating     | 7 days          |
+| Fix/mitigation - Critical    | 30 days         |
+| Fix/mitigation - High/Medium | 90 days         |
 
 If we need more time, we will notify you and agree on an extended timeline before any public disclosure.
 
@@ -37,11 +37,13 @@ We follow a coordinated disclosure model. Please allow us to complete triage and
 ## Scope
 
 **In scope:**
+
 - Source code in this repository
 - Published releases and packages
 - Official documentation referencing security-relevant behavior
 
 **Out of scope:**
+
 - Vulnerabilities in third-party dependencies (please report those upstream)
 - Issues in forks or unofficial distributions
 - Social engineering, phishing, or physical attacks
