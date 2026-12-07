@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { verifyUserJWT } from "../middleware/auth";
+import { verifyUserSession } from "../middleware/auth";
 import {
   verifyGuardianship,
   verifyGuardianshipForConsent,
@@ -27,8 +27,8 @@ import {
 const r: Router = Router();
 
 // Autonomous (completed) user managing their own guardian
-r.get("/guardians", verifyUserJWT, listMyGuardians);
-r.delete("/guardians/:parentId", verifyUserJWT, removeMyGuardian);
+r.get("/guardians", verifyUserSession, listMyGuardians);
+r.delete("/guardians/:parentId", verifyUserSession, removeMyGuardian);
 
 // Public account completion ("claim") flow
 r.get("/claim/:token", validateClaimToken);
@@ -36,20 +36,20 @@ r.post("/claim/:token", completeChildAccount);
 
 // Public / authenticated guardianship validation flow (initiated by connector)
 r.get("/validate/:token", validatePendingGuardianship);
-r.post("/validate/:token", verifyUserJWT, confirmGuardianship);
+r.post("/validate/:token", verifyUserSession, confirmGuardianship);
 
 // Guardian managing their managed accounts
-r.get("/children", verifyUserJWT, listChildren);
-r.get("/children/:childId", verifyUserJWT, verifyGuardianship, getChild);
+r.get("/children", verifyUserSession, listChildren);
+r.get("/children/:childId", verifyUserSession, verifyGuardianship, getChild);
 r.delete(
   "/children/:childId",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianship,
   removeGuardianship
 );
 r.post(
   "/children/:childId/invite",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianship,
   inviteChildCompletion
 );
@@ -57,43 +57,43 @@ r.post(
 // Managed account consents
 r.get(
   "/children/:childId/consents",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianship,
   getChildConsents
 );
 r.get(
   "/children/:childId/consents/:id",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianship,
   getChildConsentById
 );
 r.post(
   "/children/:childId/consents",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianship,
   giveChildConsent
 );
 r.delete(
   "/children/:childId/consents/:consentId",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianshipForConsent,
   revokeChildConsent
 );
 r.post(
   "/children/:childId/consents/:consentId/refuse",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianshipForConsent,
   refuseChildConsent
 );
 r.post(
   "/children/:childId/consents/:consentId/re-confirm",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianshipForConsent,
   reConfirmChildConsent
 );
 r.post(
   "/children/:childId/consents/:consentId/terminate",
-  verifyUserJWT,
+  verifyUserSession,
   verifyGuardianshipForConsent,
   terminateChildConsent
 );

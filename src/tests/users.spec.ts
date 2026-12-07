@@ -160,19 +160,34 @@ describe("Users Routes Tests", () => {
   });
 
   describe("getUserById", () => {
-    it("should get user by ID", async () => {
-      const response = await supertest(serverInstance.app)
-        .get(`/v1/users/${userId}`)
-        .expect(200);
-      expect(response.body).to.not.be.empty;
-      // Assert other properties if needed
+    let userBearer: string;
+    let ownId: string;
+
+    before(async () => {
+      const login = await supertest(serverInstance.app)
+        .post(`/v1/users/login`)
+        .send({ email: testUser1.email, password: testUser1.password });
+      userBearer = `Bearer ${login.body.accessToken}`;
+      ownId = login.body.user?._id;
     });
 
-    it("should fail to get non-existing user", async () => {
+    it("should get the authenticated user's own profile", async () => {
       const response = await supertest(serverInstance.app)
+        .get(`/v1/users/${ownId}`)
+        .set("Authorization", userBearer)
+        .expect(200);
+      expect(response.body).to.not.be.empty;
+    });
+
+    it("should refuse anonymous access", async () => {
+      await supertest(serverInstance.app).get(`/v1/users/${ownId}`).expect(401);
+    });
+
+    it("should refuse another user's ID", async () => {
+      await supertest(serverInstance.app)
         .get(`/v1/users/65eed1cd59f9242b784f2494`)
-        .expect(404);
-      expect(response.body).to.have.property("message", "User not found");
+        .set("Authorization", userBearer)
+        .expect(403);
     });
   });
 

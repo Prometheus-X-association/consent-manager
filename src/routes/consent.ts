@@ -1,6 +1,8 @@
+import { requireCallerConsent } from "../middleware/consentAccess";
 import { Router } from "express";
 import {
   attachTokenToConsent,
+  createPdiTicket,
   getAvailableExchanges,
   getPrivacyNoticeById,
   getPrivacyNotices,
@@ -23,6 +25,7 @@ import {
 import {
   verifyUserKey,
   verifyParticipantJWT,
+  verifyPdiEntry,
   verifyUserJWT,
 } from "../middleware/auth";
 // import { checkIDFormatMiddleware } from "../middleware/objectIdFormatCheck";
@@ -34,6 +37,7 @@ r.get("/me", verifyUserJWT, getUserConsents);
 r.get(
   "/me/:id",
   verifyUserJWT,
+  requireCallerConsent("id"),
   // checkIDFormatMiddleware,
   getUserConsentById
 );
@@ -61,6 +65,7 @@ r.get(
   "/participants/:userId/:id",
   verifyParticipantJWT,
   setUserIdForParticipant,
+  requireCallerConsent("id"),
   getUserConsentById
 );
 
@@ -85,11 +90,12 @@ r.post(
   giveConsentUser
 );
 
-r.delete("/:id", verifyUserJWT, revokeConsent);
+r.delete("/:id", verifyUserJWT, requireCallerConsent("id"), revokeConsent);
 
 r.post(
   "/:consentId/data-exchange",
   verifyUserJWT,
+  requireCallerConsent("consentId"),
   // verifyContract,
   triggerDataExchange
 );
@@ -118,6 +124,7 @@ r.post(
 r.post(
   "/:consentId/refuse",
   verifyUserJWT,
+  requireCallerConsent("consentId"),
   // verifyContract,
   refuseConsent
 );
@@ -125,6 +132,7 @@ r.post(
 r.post(
   "/:consentId/re-confirm",
   verifyUserJWT,
+  requireCallerConsent("consentId"),
   // verifyContract,
   reConfirmConsent
 );
@@ -132,10 +140,13 @@ r.post(
 r.post(
   "/:consentId/terminate",
   verifyUserJWT,
+  requireCallerConsent("consentId"),
   // verifyContract,
   terminateConsent
 );
 
-r.get("/pdi/iframe", verifyParticipantJWT, redirectPDI);
+r.post("/pdi/ticket", verifyParticipantJWT, createPdiTicket);
+
+r.get("/pdi/iframe", verifyPdiEntry, redirectPDI);
 
 export default r;

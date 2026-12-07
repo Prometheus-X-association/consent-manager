@@ -1,11 +1,26 @@
 import { Request, Response, NextFunction } from "express";
 import Participant from "../models/Participant/Participant.model";
 import { NotFoundError } from "../errors/NotFoundError";
-import { PARTICIPANT_SELECTION } from "../utils/schemaSelection";
+import {
+  PARTICIPANT_SELECTION,
+  PARTICIPANT_SELF_SELECTION,
+} from "../utils/schemaSelection";
 import { issueJwt } from "../libs/jwt";
 import axios from "axios";
 import * as fs from "fs";
 import path from "path";
+import crypto from "crypto";
+
+/**
+ * Compares two secrets in constant time
+ */
+const safeSecretEquals = (provided: string, expected: unknown) => {
+  if (typeof expected !== "string") return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+};
 
 /**
  * Retrieves a participant by id
@@ -142,10 +157,23 @@ export const loginParticipant = async (
   next: NextFunction
 ) => {
   try {
-    const { clientID, clientSecret } = req.body;
-    const participant = await Participant.findOne({ clientID, clientSecret });
+    const { clientID, clientSecret } = req.body ?? {};
+    if (
+      typeof clientID !== "string" ||
+      !clientID ||
+      typeof clientSecret !== "string" ||
+      !clientSecret
+    )
+      return res
+        .status(400)
+        .json({ error: "clientID and clientSecret must be non-empty strings" });
 
-    if (!participant)
+    const participant = await Participant.findOne({ clientID });
+
+    if (
+      !participant ||
+      !safeSecretEquals(clientSecret, participant.clientSecret)
+    )
       return res.status(404).json({ error: "participant not found" });
 
     const jwt = issueJwt(participant);
@@ -200,7 +228,9 @@ export const getMyParticipant = async (
   next: NextFunction
 ) => {
   try {
-    const participant = await Participant.findById(req.userParticipant?.id);
+    const participant = await Participant.findById(
+      req.userParticipant?.id
+    ).select(PARTICIPANT_SELF_SELECTION);
     if (!participant) throw new NotFoundError("Participant not found");
     return res.json(participant);
   } catch (err) {
@@ -327,6 +357,22 @@ export const updateParticipantByClientId = async (
     if (!participant)
       return res.status(404).json({ error: "participant not found" });
 
+    const callerId = req.userParticipant?.id;
+    if (!callerId || String(participant._id) !== String(callerId))
+      return res.status(403).json({ error: "forbidden" });
+
+    const fields = [
+      dataExport,
+      dataImport,
+      consentExport,
+      consentImport,
+      dataspaceEndpoint,
+    ];
+    if (
+      fields.some((v) => v !== undefined && v !== null && typeof v !== "string")
+    )
+      return res.status(400).json({ error: "endpoints must be strings" });
+
     participant.endpoints.dataExport = dataExport
       ? dataExport
       : participant.endpoints.dataExport;
@@ -343,7 +389,7 @@ export const updateParticipantByClientId = async (
       ? dataspaceEndpoint
       : participant.dataspaceEndpoint;
 
-    participant.save();
+    await participant.save();
 
     return res.status(200).json(participant);
   } catch (err) {
